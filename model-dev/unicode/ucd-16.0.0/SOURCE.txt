@@ -1,0 +1,18 @@
+Unicode Character Database, version 16.0.0 (files dated 2024-08-25).
+Downloaded unchanged from the Unicode Consortium on 2026-11-25.
+
+UnicodeData.txt
+  url:    https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt
+  bytes:  2175362
+  sha256: ff58e5823bd095166564a006e47d111130813dcf8bf234ef79fa51a870edb48f
+
+CompositionExclusions.txt
+  url:    https://www.unicode.org/Public/16.0.0/ucd/CompositionExclusions.txt
+  bytes:  9007
+  sha256: 89e83cf9cc8bef6c1f8bf77e42cf6f0341dfa42e66261f4dbe9b492e7a23c8ee
+
+Use: input of ../gen_unicode_tables.zig (`zig build unicode-tables`), which writes
+src/upa/encoder/native/enc_unicode_tables.h. These files are not shipped and are
+not read by `am` at run time.
+
+Licence: Unicode License v3 (https://www.unicode.org/license.txt).

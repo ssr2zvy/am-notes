@@ -1,0 +1,30 @@
+# Zig build outputs & caches
+.zig-cache/
+zig-out/
+.cache/
+
+# External C/C++ dependencies (supplied at build time)
+deps/
+
+# Local runtime state & databases
+vin/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.pid
+
+# Model weights & archives
+models/
+*.gguf
+*.safetensors
+*.bin
+*.tar
+*.tar.gz
+*.tar.xz
+*.zip
+
+# Local env files
+.env
+.env.*
+!.env.example

@@ -1,0 +1,2445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- No network access: sql.js is embedded below by amconfig; the page only reads the file the user picks. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <title>ng Event Viewer</title>
+    <!--am:sqljs-->
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+            background: #0a0a0a;
+            color: #d0d0d0;
+            min-height: 100vh;
+            padding: 24px;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        h1 {
+            color: #d0d0d0;
+            font-weight: 500;
+            margin: 0;
+            cursor: pointer;
+        }
+        h1:hover { color: #b0b0b0; }
+        .upload-icon {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            color: #909090;
+            transition: color 0.15s;
+            display: flex;
+            align-items: center;
+        }
+        .upload-icon:hover { color: #d0d0d0; }
+        .upload-icon svg {
+            width: 100%;
+            height: 100%;
+            fill: currentColor;
+        }
+        h2 { color: #909090; font-weight: 400; margin-bottom: 16px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; }
+        
+        .drop-zone {
+            display: none;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            background: #2a2a2a;
+            color: #d0d0d0;
+            border: 1px solid #404040;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-family: inherit;
+            transition: all 0.15s;
+        }
+        .btn:hover { background: #404040; border-color: #606060; }
+        .btn.small { padding: 6px 12px; font-size: 12px; -webkit-user-select: none; user-select: none; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        
+        .back-btn {
+            background: none;
+            border: none;
+            color: #909090;
+            cursor: pointer;
+            font-size: 13px;
+            margin-bottom: 16px;
+            padding: 4px 0;
+            font-family: inherit;
+        }
+        .back-btn:hover { color: #d0d0d0; }
+        
+        .view { display: none; }
+        .view.active { display: block; }
+        
+        .menu-buttons {
+            display: flex;
+            gap: 16px;
+            justify-content: center;
+            margin-top: 48px;
+        }
+        .menu-btn {
+            padding: 24px 48px;
+            font-size: 16px;
+            background: #1a1a1a;
+            min-width: 200px;
+        }
+        .menu-btn:hover { background: #2a2a2a; }
+        
+        .list { display: flex; flex-direction: column; gap: 6px; }
+        .list-item {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 12px 16px;
+            cursor: pointer;
+            border: 1px solid #303030;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .list-item:hover { border-color: #505050; background: #252525; }
+        .list-item .name { color: #d0d0d0; }
+        .list-item .time { color: #808080; font-size: 12px; }
+        
+        /* Event detail area */
+        .event-detail-area {
+            margin-top: 24px;
+        }
+        .event-detail-area.hidden { display: none; }
+        
+        .event-info {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            gap: 16px;
+            align-items: start;
+            margin-bottom: 12px;
+        }
+        .event-name {
+            font-size: 14px;
+            color: #d0d0d0;
+        }
+        .event-timestamp {
+            font-size: 11px;
+            color: #808080;
+        }
+        .event-context {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 12px;
+            border: 1px solid #303030;
+            font-size: 12px;
+        }
+        .event-context-item {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+        .event-context-item:last-child { margin-bottom: 0; }
+        .event-context-key {
+            color: #808080;
+            min-width: 120px;
+        }
+        .event-context-value {
+            color: #d0d0d0;
+            word-break: break-all;
+        }
+        .event-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .event-details-panel {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 16px;
+            border: 1px solid #303030;
+            margin-top: 12px;
+        }
+        .event-details-panel.hidden { display: none; }
+        .event-raw {
+            font-size: 11px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            color: #909090;
+            background: #0a0a0a;
+            padding: 12px;
+            border-radius: 4px;
+            border: 1px solid #252525;
+        }
+        
+        /* Buffer mode full screen */
+        .buffer-fullscreen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: #0a0a0a;
+            z-index: 1000;
+            display: none;
+            flex-direction: column;
+        }
+        .buffer-fullscreen.active { display: flex; }
+        
+        .buffer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 24px;
+            border-bottom: 1px solid #303030;
+            background: #0a0a0a;
+        }
+        
+        .buffer-close-btn {
+            background: #2a2a2a;
+            color: #d0d0d0;
+            border: 1px solid #404040;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 14px;
+        }
+        .buffer-close-btn:hover { background: #404040; }
+        
+        .buffer-header-info {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+        }
+        .buffer-header-info .event-name {
+            font-size: 14px;
+            color: #d0d0d0;
+        }
+        .buffer-header-info .event-timestamp {
+            font-size: 11px;
+            color: #808080;
+        }
+        
+        .buffer-content-wrapper {
+            flex: 1;
+            display: flex;
+            padding: 24px;
+            overflow: auto;
+        }
+        
+        /* Screen reconstruction */
+        .screen-content {
+            font-family: inherit;
+            font-size: 14px;
+            white-space: pre;
+            color: #d0d0d0;
+            line-height: 1.5;
+            tab-size: 8;
+            -moz-tab-size: 8;
+            width: 100%;
+        }
+        .screen-content.empty { color: #606060; font-style: italic; }
+        .screen-content .line {
+            white-space: pre;
+        }
+        
+        /* Buffer content - top-right aligned like Zig topRight */
+        .buffer-content-wrapper .screen-content {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
+        .buffer-content-wrapper .screen-content .line {
+            text-align: right;
+        }
+        
+        /* Navigation */
+        .nav-bar {
+            display: flex;
+            gap: 8px;
+            margin-top: 16px;
+            align-items: center;
+            justify-content: center;
+        }
+        .nav-bar .step {
+            min-width: 100px;
+            text-align: center;
+            color: #909090;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+        .nav-bar .step .current-step {
+            cursor: pointer;
+            padding: 2px 4px;
+            border-radius: 2px;
+        }
+        .nav-bar .step .current-step:hover {
+            background: #2a2a2a;
+        }
+        .nav-bar .step input {
+            background: #2a2a2a;
+            border: 1px solid #404040;
+            color: #d0d0d0;
+            font-family: inherit;
+            font-size: 13px;
+            padding: 2px 4px;
+            border-radius: 2px;
+            width: 50px;
+            text-align: center;
+        }
+        
+        
+        /* Filter dropdown */
+        .filter-container {
+            position: absolute;
+            top: 24px;
+            right: 24px;
+        }
+        .filter-container.hidden { display: none; }
+        .filter-toggle {
+            background: #2a2a2a;
+            color: #909090;
+            border: 1px solid #404040;
+            border-radius: 4px;
+            padding: 6px 10px;
+            font-size: 11px;
+            font-family: inherit;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+        .filter-toggle:hover { border-color: #606060; color: #d0d0d0; }
+        .filter-toggle .count {
+            background: #606060;
+            color: #0a0a0a;
+            border-radius: 10px;
+            padding: 1px 6px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .filter-toggle .count.zero { background: transparent; color: transparent; }
+        .filter-menu {
+            display: none;
+            position: absolute;
+            top: 100%;
+            right: 0;
+            background: #1a1a1a;
+            border: 1px solid #404040;
+            border-radius: 6px;
+            min-width: 220px;
+            max-height: 300px;
+            overflow-y: auto;
+            z-index: 100;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+            margin-top: 4px;
+        }
+        .filter-menu.open { display: block; }
+        .filter-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            cursor: pointer;
+            font-size: 12px;
+            color: #d0d0d0;
+            border-bottom: 1px solid #303030;
+        }
+        .filter-menu-item:last-child { border-bottom: none; }
+        .filter-menu-item:hover { background: #2a2a2a; }
+        .filter-menu-item input[type="checkbox"] {
+            accent-color: #606060;
+            width: 14px;
+            height: 14px;
+            pointer-events: none;
+        }
+        .filter-menu-item.checked { color: #606060; text-decoration: line-through; }
+        
+        /* Cursor visualization */
+        .cursor-marker {
+            background: #808080;
+            color: #0a0a0a;
+            animation: blink 1s step-end infinite;
+        }
+        @keyframes blink {
+            50% { opacity: 0.5; }
+        }
+        .screen-content .cursor-block {
+            display: inline-block;
+            width: 8px;
+            height: 1.2em;
+            background: #808080;
+            vertical-align: text-bottom;
+            animation: blink 1s step-end infinite;
+        }
+        .screen-content .na-text {
+            color: #606060;
+            font-style: italic;
+            font-size: 13px;
+        }
+        
+        .page-title {
+            color: #d0d0d0;
+            font-size: 18px;
+            font-weight: 500;
+            margin-bottom: 24px;
+            text-align: center;
+        }
+        
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1 id="titleButton" onclick="handleTitleClick()">ng viewer</h1>
+        <div class="upload-icon" id="uploadIcon" onclick="triggerFileInput()" title="Upload database">
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/>
+            </svg>
+        </div>
+        <input type="file" id="fileInput" accept=".db,.sqlite,.sqlite3" style="display: none;">
+    </div>
+    
+    <div id="sessionPickerView" class="view">
+        <h2>SESSIONS</h2>
+        <div id="sessionPickerList" class="list"></div>
+    </div>
+    
+    <div id="modeSelectView" class="view">
+        <button class="back-btn" onclick="showSessionPicker()">← Back</button>
+        <div class="page-title" id="selectedSessionTitle"></div>
+        <div class="menu-buttons">
+            <button class="btn menu-btn" onclick="selectMode('event')">Event</button>
+            <button class="btn menu-btn" onclick="selectMode('trace')">Trace</button>
+            <button class="btn menu-btn" onclick="selectMode('snapshot')">Snapshot</button>
+        </div>
+    </div>
+    
+    <div id="menuView" class="view">
+        <button class="back-btn" onclick="showModeSelect()">← Back</button>
+        <div class="page-title" id="menuTitle"></div>
+        <div class="menu-buttons" id="eventModeButtons">
+            <button class="btn menu-btn" onclick="showGstageSessionList()">gstage</button>
+            <button class="btn menu-btn" onclick="showGentryList()">gtext</button>
+        </div>
+        <div class="menu-buttons" id="traceModeButtons" style="display: none;">
+            <button class="btn menu-btn" onclick="showTraceEvents()">screen and key</button>
+        </div>
+        <div class="menu-buttons" id="snapshotModeButtons" style="display: none;">
+            <button class="btn menu-btn" onclick="showSnapshotSession()">screen snapshots</button>
+        </div>
+    </div>
+    
+    <div id="sessionListView" class="view">
+        <button class="back-btn" onclick="showMenu()">← Back</button>
+        <h2>GSTAGE SESSIONS</h2>
+        <div id="sessionList" class="list"></div>
+    </div>
+    
+    <div id="gentryListView" class="view">
+        <button class="back-btn" onclick="showMenu()">← Back</button>
+        <h2>TEXTS</h2>
+        <div id="gentryList" class="list"></div>
+    </div>
+    
+    <div id="eventView" class="view">
+        <button class="back-btn" id="eventBackBtn">← Back</button>
+        <div class="filter-container" id="filterContainer">
+            <button class="filter-toggle" id="filterToggle" onclick="toggleFilterMenu()">
+                <span>Filter Events</span>
+                <span class="count zero" id="filterCount">0</span>
+            </button>
+            <div class="filter-menu" id="filterMenu"></div>
+        </div>
+        <div class="page-title" id="pageTitle"></div>
+        <div class="event-detail-area" id="eventDetailArea">
+            <div class="event-info">
+                <div>
+                    <div class="event-name" id="eventName"></div>
+                    <div class="event-timestamp" id="eventTimestamp"></div>
+                </div>
+                <div class="event-context" id="eventContext"></div>
+                <div class="event-actions">
+                    <button class="btn small" id="toggleDetailsBtn" onclick="toggleDetails()">Show Details</button>
+                    <button class="btn small" id="showBufferBtn" onclick="showBuffer()">Show Buffer</button>
+                </div>
+            </div>
+            <div class="event-details-panel hidden" id="eventDetailsPanel">
+                <div class="event-raw" id="eventRaw"></div>
+            </div>
+        </div>
+        <div class="nav-bar">
+            <button class="btn small" id="navFirst">|&lt;</button>
+            <button class="btn small" id="navPrev">&lt;</button>
+            <span class="step" id="navStep"><span class="current-step" id="currentStepNum" onclick="editStepNumber()">0</span> / <span id="totalSteps">0</span></span>
+            <button class="btn small" id="navNext">&gt;</button>
+            <button class="btn small" id="navLast">&gt;|</button>
+        </div>
+    </div>
+    
+    <div id="bufferFullscreen" class="buffer-fullscreen">
+        <div class="buffer-header">
+            <button class="buffer-close-btn" onclick="closeBuffer()">Close Buffer</button>
+            <div class="buffer-header-info">
+                <div class="event-name" id="bufferEventName"></div>
+                <div class="event-timestamp" id="bufferEventTimestamp"></div>
+            </div>
+        </div>
+        <div class="buffer-content-wrapper">
+            <div class="screen-content empty" id="bufferContent">(empty)</div>
+        </div>
+        <div class="nav-bar">
+            <button class="btn small" id="bufferNavFirst">|&lt;</button>
+            <button class="btn small" id="bufferNavPrev">&lt;</button>
+            <span class="step" id="bufferNavStep"><span class="current-step" id="bufferCurrentStepNum" onclick="editStepNumber()">0</span> / <span id="bufferTotalSteps">0</span></span>
+            <button class="btn small" id="bufferNavNext">&gt;</button>
+            <button class="btn small" id="bufferNavLast">&gt;|</button>
+        </div>
+    </div>
+
+    <script>
+        let db = null;
+        let SQL = null;
+        // sql.js single-file build (wasm embedded), inlined by amconfig at the am:sqljs marker in <head>; no fetches.
+        let sqlReady = initSqlJs().then(m => { SQL = m; return m; });
+        
+        // Rows behind the clickable lists; handlers receive an index, never interpolated data.
+        let sessionPickerRows = [];  // {sessionId, timeStr}
+        let gentryRows = [];         // {gid, text}
+        let filterMenuTypes = [];    // event ids in menu order
+        
+        // State
+        let viewerMode = 'event';  // 'event', 'trace', or 'snapshot'
+        let selectedTraceSession = null;  // Currently selected trace_session
+        let selectedSessionStart = null;   // Start time of selected session
+        let selectedSessionEnd = null;     // End time of selected session (null = ongoing)
+        let selectedSessionTimeStr = null; // Formatted time string for display
+        let eventState = { events: [], index: 0, backView: 'menuView', viewType: 'gstage', title: '' };
+        let allGstageEvents = [];  // All gstage events for session splitting
+        let sessions = [];         // Array of {startIdx, endIdx, startTime, endTime, count}
+        let excludedEventTypes = new Set();  // Event types to exclude from navigation
+        let filteredEvents = [];   // Events after applying filter
+        let detailsVisible = false; // Whether details panel is shown
+        let bufferMode = false;    // Whether buffer full-screen mode is active
+        let traceState = { traces: [], index: 0, sessionId: null, screenBuffer: null, lastReplayedIdx: -1 };  // Trace mode state
+        
+        // DOM refs
+        const fileInput = document.getElementById('fileInput');
+        const uploadIcon = document.getElementById('uploadIcon');
+        
+        // File loading
+        fileInput.addEventListener('change', e => {
+            if (e.target.files[0]) {
+                loadDatabase(e.target.files[0]);
+            }
+        });
+        
+        async function loadDatabase(file) {
+            try {
+                await sqlReady;
+                db = new SQL.Database(new Uint8Array(await file.arrayBuffer()));
+                db.exec("SELECT 1 FROM events LIMIT 1");
+                uploadIcon.style.display = 'none';
+                showSessionPicker();
+            } catch (e) {
+                let msg = e.message || String(e);
+                if (msg.includes('not a database')) msg = 'DB in WAL mode. Export: sqlite3 ng.db ".backup ng-export.db"';
+                alert('Error: ' + msg);
+                uploadIcon.style.display = 'block';
+            }
+        }
+        
+        // Show session picker (first screen after loading DB)
+        function showSessionPicker() {
+            let html = '';
+            sessionPickerRows = [];
+            try {
+                const result = db.exec(`SELECT session_id, start_time, end_time FROM trace_sessions ORDER BY start_time DESC`);
+                if (result.length && result[0].values.length) {
+                    result[0].values.forEach(r => {
+                        const [sessionId, startTime, endTime] = r;
+                        const timeStr = formatTimestamp(startTime);
+                        const duration = endTime ? `${Math.round((endTime - startTime) / 1000)}s` : 'ongoing';
+                        const index = sessionPickerRows.push({ sessionId, timeStr }) - 1;
+                        html += `<div class="list-item" data-action="select-session" data-index="${index}">
+                            <span class="name">Session ${escapeHtml(sessionId)}</span>
+                            <span class="time">${escapeHtml(timeStr)} • ${escapeHtml(duration)}</span>
+                        </div>`;
+                    });
+                } else {
+                    html = '<p style="color:#808080;">No sessions found</p>';
+                }
+            } catch (e) { html = '<p style="color:#808080;">Error loading sessions</p>'; console.error(e); }
+            document.getElementById('sessionPickerList').innerHTML = html;
+            showView('sessionPickerView');
+        }
+        
+        // Select a trace session and show mode selection
+        function selectSession(sessionId, timeStr) {
+            selectedTraceSession = sessionId;
+            selectedSessionTimeStr = timeStr;
+            // Load session time range for filtering events
+            try {
+                const r = db.exec('SELECT start_time, end_time FROM trace_sessions WHERE session_id = ?', [sessionId]);
+                if (r.length && r[0].values.length) {
+                    selectedSessionStart = r[0].values[0][0];
+                    selectedSessionEnd = r[0].values[0][1];
+                }
+            } catch (e) { console.error(e); }
+            document.getElementById('selectedSessionTitle').textContent = `Session ${sessionId} • ${timeStr}`;
+            loadAllGstageEvents();
+            showModeSelect();
+        }
+        
+        // Show mode selection screen
+        function showModeSelect() {
+            showView('modeSelectView');
+        }
+        
+        // Select a mode and show appropriate content
+        function selectMode(mode) {
+            viewerMode = mode;
+            if (mode === 'event') {
+                // Event mode has sub-menu (gstage/gtext)
+                document.getElementById('menuTitle').textContent = `Session ${selectedTraceSession} • Event Mode`;
+                showMenu();
+            } else if (mode === 'trace') {
+                // Trace mode goes directly to content
+                showTraceEvents();
+            } else if (mode === 'snapshot') {
+                // Snapshot mode goes directly to content
+                showSnapshotSession();
+            }
+        }
+        
+        function triggerFileInput() {
+            fileInput.click();
+        }
+        
+        function handleTitleClick() {
+            triggerFileInput();
+        }
+        
+        function reloadFile() {
+            uploadIcon.style.display = 'block';
+            db = null;
+            allGstageEvents = [];
+            sessions = [];
+            eventState = { events: [], index: 0, backView: 'menuView', viewType: 'gstage', title: '' };
+            excludedEventTypes.clear();
+            filteredEvents = [];
+            detailsVisible = false;
+            bufferMode = false;
+            traceState = { traces: [], index: 0, sessionId: null, screenBuffer: null, lastReplayedIdx: -1 };
+            showView('menuView');
+        }
+        
+        // Load all gstage events and split into sessions
+        // Session boundaries:
+        //   - Ends: gstage_exit (Ctrl+G), gstage_enter (submitted entry), gentry_open
+        //   - The ending event is INCLUDED in the session
+        function loadAllGstageEvents() {
+            allGstageEvents = [];
+            sessions = [];
+            try {
+                const result = db.exec(`
+                    SELECT id, timestamp, stage, event
+                    FROM events
+                    WHERE json_extract(stage, '$.stage_id') = 'gstage'
+                      AND session_id = ?
+                    ORDER BY id ASC
+                `, [selectedTraceSession]);
+                if (result.length && result[0].values) {
+                    allGstageEvents = result[0].values.map(r => ({
+                        id: r[0],
+                        timestamp: r[1],
+                        stage: safeJsonParse(r[2]),
+                        event: safeJsonParse(r[3])
+                    }));
+                }
+            } catch (e) { console.error(e); }
+            
+            // Split into sessions - sessions end at submission/exit events
+            let sessionStart = 0;
+            
+            for (let i = 0; i < allGstageEvents.length; i++) {
+                const ev = allGstageEvents[i];
+                const eventId = getEventId(ev.event);
+                
+                // Determine if this event ends a session
+                let endReason = null;
+                if (eventId === 'gstage_exit') {
+                    endReason = 'exit';
+                } else if (eventId === 'gentry_open') {
+                    endReason = 'open';
+                } else if (eventId === 'gstage_enter') {
+                    endReason = 'submit';  // User pressed Enter to submit entry
+                } else if (eventId === 'gstage_confirm_new') {
+                    endReason = 'confirm_new';  // User chose 'n' in n/g prompt
+                } else if (eventId === 'gstage_confirm_existing') {
+                    endReason = 'confirm_existing';  // User chose 'g' in n/g prompt
+                }
+                
+                // If this event ends a session, create it
+                if (endReason) {
+                    sessions.push({
+                        startIdx: sessionStart,
+                        endIdx: i,  // Include this event in the session
+                        startTime: allGstageEvents[sessionStart].timestamp,
+                        endTime: ev.timestamp,
+                        count: i - sessionStart + 1,
+                        endReason: endReason
+                    });
+                    sessionStart = i + 1;  // Next session starts after this event
+                }
+            }
+            
+            // If there are remaining events after last session end, create ongoing session
+            if (sessionStart < allGstageEvents.length) {
+                sessions.push({
+                    startIdx: sessionStart,
+                    endIdx: allGstageEvents.length - 1,
+                    startTime: allGstageEvents[sessionStart].timestamp,
+                    endTime: allGstageEvents[allGstageEvents.length - 1].timestamp,
+                    count: allGstageEvents.length - sessionStart,
+                    endReason: 'ongoing'
+                });
+            }
+        }
+        
+        // View management
+        function showView(id) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+        
+        function showMenu() {
+            showView('menuView');
+            // Update button visibility based on mode
+            document.getElementById('eventModeButtons').style.display = viewerMode === 'event' ? 'flex' : 'none';
+            document.getElementById('traceModeButtons').style.display = viewerMode === 'trace' ? 'flex' : 'none';
+            document.getElementById('snapshotModeButtons').style.display = viewerMode === 'snapshot' ? 'flex' : 'none';
+        }
+        
+        // Escape for HTML text and quoted attribute values. Never build JavaScript from data:
+        // clickable lists use data-action/data-index and the delegated listener below.
+        function escapeHtml(s) {
+            if (s === null || s === undefined) return '';
+            return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+        }
+        
+        function formatTimestamp(ts) {
+            if (!ts) return 'N/A';
+            try {
+                return new Date(ts).toLocaleString();
+            } catch { return ts; }
+        }
+        
+        // Helper to get event ID string from event object
+        function getEventId(event) {
+            if (!event) return null;
+            // event_id can be an object with .id or a string
+            if (typeof event.event_id === 'object' && event.event_id?.id) {
+                return event.event_id.id;
+            }
+            return event.event_id;
+        }
+        
+        // Helper to get gid from event
+        function getEventGid(event) {
+            if (!event) return null;
+            // gid can be in event_id object or directly on event
+            return event.event_id?.gid || event.gid;
+        }
+        
+        // Check if buffer is N/A for this event type
+        // These are transition events where the buffer content isn't meaningful
+        function isBufferNAEvent(eventId, viewType) {
+            if (viewType === 'gstage') {
+                // Buffer not visible during prompts/transitions
+                return [
+                    'gstage_enter',
+                    'gstage_exit',
+                    'gentry_create',
+                    'gentry_open',
+                    'gentry_delete',
+                    'gstage_confirm_request',
+                    'gstage_confirm_new',
+                    'gstage_confirm_existing',
+                    'gstage_delete_request',
+                    'gstage_help_open',
+                    'gstage_help_close',
+                    'gstage_rephrase',
+                ].includes(eventId);
+            } else if (viewType === 'gtext') {
+                return [
+                    'gtext_help_open',
+                    'gtext_help_close',
+                    'gtext_exit',
+                    'gtext_create',
+                ].includes(eventId);
+            }
+            return false;
+        }
+        
+        // Human-readable event descriptions
+        function getEventDescription(ev) {
+            const eventId = getEventId(ev.event);
+            const ctx = ev.event?.context || {};
+            const mode = ev.stage?.mode_id;
+            
+            switch (eventId) {
+                case 'gstage_open':
+                    return 'Gstage opened';
+                case 'gstage_enter':
+                    return 'Submitted new entry (Enter)';
+                case 'gstage_exit': return 'Exited ng (Ctrl+G)';
+                case 'gstage_help_open': return 'Opened help menu';
+                case 'gstage_help_close': return 'Closed help menu (Ctrl+G)';
+                case 'gstage_rephrase': return 'Rephrased gentry';
+                case 'gstage_arrow_navigate':
+                    const navGid = getEventGid(ev.event);
+                    if (navGid) {
+                        const gentryText = getGentryText(navGid);
+                        const preview = gentryText ? (gentryText.length > 30 ? gentryText.slice(0, 30) + '...' : gentryText) : navGid.slice(0, 8);
+                        if (ctx.keys_typed === 'up_arrow') return `Scrolled to past entry (↑): "${preview}"`;
+                        if (ctx.keys_typed === 'down_arrow') return `Scrolled to entry (↓): "${preview}"`;
+                    } else {
+                        // Returned to draft (gid is null)
+                        if (ctx.keys_typed === 'down_arrow') return 'Returned to draft (↓)';
+                    }
+                    if (ctx.keys_typed === 'up_arrow') return 'Scrolled to past entry (↑)';
+                    if (ctx.keys_typed === 'down_arrow') return 'Scrolled to next entry (↓)';
+                    return 'Navigated entries';
+                case 'gstage_clear_entry': return 'Cleared entry (Alt+G)';
+                case 'gstage_mark_selection': return 'Marked selection';
+                case 'gstage_copy': return 'Copied text (Ctrl+C)';
+                case 'gstage_paste': return 'Pasted text (Ctrl+V)';
+                case 'gstage_cut': return 'Cut text (Ctrl+X)';
+                case 'gstage_undo': return 'Undo';
+                case 'gstage_redo': return 'Redo';
+                case 'gstage_text_edit': return 'Edited text';
+                case 'gentry_open':
+                    const openGid = getEventGid(ev.event);
+                    return openGid ? `Opened gentry (${openGid})` : 'Opened gentry';
+                case 'gentry_create':
+                    const createGid = getEventGid(ev.event);
+                    const gidStr = createGid ? ` (${createGid})` : '';
+                    if (ctx.keys_typed === 'g') return `Used existing gentry${gidStr} (pressed g)`;
+                    return `Created new gentry${gidStr}`;
+                case 'gstage_delete_request': return 'Opened delete prompt (/gg)';
+                case 'gstage_delete_cancelled':
+                    const cancelDeleteGid = getEventGid(ev.event);
+                    if (ctx.keys_typed === 'n') return cancelDeleteGid ? `Cancelled delete (${cancelDeleteGid}, pressed n)` : 'Cancelled delete (pressed n)';
+                    return cancelDeleteGid ? `Exited delete prompt (${cancelDeleteGid}, Ctrl+G)` : 'Exited delete prompt (Ctrl+G)';
+                case 'gentry_delete':
+                    const deleteGid = getEventGid(ev.event);
+                    return deleteGid ? `Confirmed delete (${deleteGid}, pressed y)` : 'Confirmed delete (pressed y)';
+                case 'gstage_confirm_request':
+                    const confirmReqGid = getEventGid(ev.event);
+                    return confirmReqGid ? `Opened n/g prompt (editing ${confirmReqGid})` : 'Opened n/g prompt';
+                case 'gstage_confirm_new':
+                    const confirmNewGid = getEventGid(ev.event);
+                    return confirmNewGid ? `Chose new gentry (was editing ${confirmNewGid}, pressed n)` : 'Chose new gentry (pressed n)';
+                case 'gstage_confirm_existing':
+                    const confirmExistGid = getEventGid(ev.event);
+                    return confirmExistGid ? `Chose existing gentry (${confirmExistGid}, pressed g)` : 'Chose existing gentry (pressed g)';
+                case 'gstage_confirm_cancelled':
+                    const confirmCancelGid = getEventGid(ev.event);
+                    return confirmCancelGid ? `Exited n/g prompt (was editing ${confirmCancelGid}, Ctrl+G)` : 'Exited n/g prompt (Ctrl+G)';
+                
+                // gtext events
+                case 'gtext_enter_command_mode': return 'Entered command mode (::)';
+                case 'gtext_create': return 'Created gtext';
+                case 'gtext_open': return 'Opened gtext';
+                case 'gtext_edit': return 'Edited gtext';
+                case 'gtext_exit': return 'Exited gtext (Ctrl+G)';
+                case 'gtext_exit_blocked':
+                    return ctx.invalid_lines
+                        ? `Close refused (Ctrl+G): invalid lines ${ctx.invalid_lines}`
+                        : 'Close refused (Ctrl+G): invalid lines';
+                case 'gtext_close': return 'Closed gtext';
+                case 'gtext_help_open': return 'Opened help menu (/g)';
+                case 'gtext_help_close': return 'Closed help menu (Ctrl+G)';
+                case 'gtext_copy': return 'Copied text';
+                case 'gtext_paste': return 'Pasted text';
+                case 'gtext_cut': return 'Cut text';
+                case 'gtext_undo': return 'Undo';
+                case 'gtext_redo': return 'Redo';
+                case 'gtext_mark_selection': return 'Marked selection';
+                case 'gstage_cursor_move': return 'Cursor moved (gstage)';
+                case 'gtext_cursor_move': return 'Cursor moved (gtext)';
+                case 'cmd_ni': return 'Command: /ni (new item)';
+                case 'cmd_no': return 'Command: /no (new outer)';
+                case 'cmd_gi': return 'Command: /gi (go inner)';
+                case 'cmd_go': return 'Command: /go (go outer)';
+                case 'cmd_nn': return 'Command: /nn (new neighbor)';
+                case 'cmd_v': return 'Command: /v (view)';
+                case 'cmd_gg': return 'Command: ::gg (delete block)';
+                
+                default: return eventId || 'Unknown event';
+            }
+        }
+        
+        // Truncate text to max 30 chars
+        // Returns 'g' only if buffer was never found or always empty
+        function truncateText(text, maxLen = 30) {
+            // If text is explicitly null/undefined, return 'g'
+            if (text === null || text === undefined) return 'g';
+            text = String(text).trim();
+            // If text is empty string after trimming, return 'g'
+            if (text.length === 0) return 'g';
+            // Otherwise truncate
+            if (text.length <= maxLen) return text;
+            return text.slice(0, maxLen) + '...';
+        }
+        
+        // Gstage session list - sessions split by various boundaries
+        function showGstageSessionList() {
+            let html = '';
+            if (sessions.length === 0) {
+                html = '<p style="color:#808080;">No gstage sessions found</p>';
+            } else {
+                // Show most recent first
+                for (let i = sessions.length - 1; i >= 0; i--) {
+                    const s = sessions[i];
+                    // Get last non-empty buffer state for this session
+                    const sessionEvents = allGstageEvents.slice(s.startIdx, s.endIdx + 1);
+                    let sessionName = 'g';
+                    // Search backwards through events to find last non-empty buffer
+                    for (let j = sessionEvents.length - 1; j >= 0; j--) {
+                        const buf = reconstructBuffer(sessionEvents, j);
+                        if (buf && buf.trim().length > 0) {
+                            sessionName = truncateText(buf);
+                            break;
+                        }
+                    }
+                    const timeStr = formatTimestamp(s.endTime);
+                    html += `<div class="list-item" data-action="show-session" data-index="${i}">
+                        <span class="name">${escapeHtml(sessionName)}</span>
+                        <span class="time">${escapeHtml(timeStr)}</span>
+                    </div>`;
+                }
+            }
+            document.getElementById('sessionList').innerHTML = html;
+            showView('sessionListView');
+        }
+        
+        // Get human-readable session end reason
+        function getEndReasonText(reason) {
+            switch (reason) {
+                case 'exit': return 'ended with Ctrl+G';
+                case 'open': return 'opened gentry';
+                case 'submit': return 'submitted entry';
+                case 'confirm_new': return 'chose new gentry';
+                case 'confirm_existing': return 'chose existing gentry';
+                case 'ongoing': return 'ongoing';
+                default: return '';
+            }
+        }
+        
+        // Gentry list
+        function showGentryList() {
+            let html = '';
+            gentryRows = [];
+            try {
+                const params = [selectedSessionStart];
+                let endFilter = '';
+                if (selectedSessionEnd) {
+                    endFilter = 'AND created_at <= ?';
+                    params.push(selectedSessionEnd);
+                }
+                const result = db.exec(`SELECT id, text, created_at FROM gentries WHERE created_at >= ? ${endFilter} ORDER BY created_at DESC`, params);
+                if (result.length && result[0].values.length) {
+                    result[0].values.forEach(r => {
+                        const [gid, text, createdAt] = r;
+                        const display = truncateText(text);
+                        const timeStr = formatTimestamp(createdAt);
+                        const index = gentryRows.push({ gid, text: text || '' }) - 1;
+                        html += `<div class="list-item" data-action="show-gentry" data-index="${index}">
+                            <span class="name">${escapeHtml(display)}</span>
+                            <span class="time">${escapeHtml(timeStr)}</span>
+                        </div>`;
+                    });
+                } else {
+                    html = '<p style="color:#808080;">No gentries</p>';
+                }
+            } catch (e) { html = '<p style="color:#808080;">Error loading</p>'; }
+            document.getElementById('gentryList').innerHTML = html;
+            showView('gentryListView');
+        }
+        
+        // Show trace events for currently selected session
+        function showTraceEvents() {
+            if (!selectedTraceSession) return;
+            showTraceSession(selectedTraceSession);
+        }
+        
+        // Show a trace session
+        function showTraceSession(sessionId) {
+            traceState.sessionId = sessionId;
+            traceState.traces = [];
+            traceState.lastReplayedIdx = -1;
+            traceState.screenBuffer = null;
+            
+            // Load screen traces with DB ids for stable ordering
+            try {
+                const screenResult = db.exec('SELECT id, timestamp, raw_bytes, screen_rows, screen_cols FROM screen_trace WHERE session_id = ? ORDER BY id ASC', [sessionId]);
+                if (screenResult.length && screenResult[0].values) {
+                    screenResult[0].values.forEach(r => {
+                        traceState.traces.push({
+                            type: 'screen',
+                            dbId: r[0],
+                            timestamp: r[1],
+                            rawBytes: r[2],
+                            rows: r[3],
+                            cols: r[4]
+                        });
+                    });
+                }
+            } catch (e) { console.error('Error loading screen traces:', e); }
+            
+            // Load key traces with DB ids
+            try {
+                const keyResult = db.exec('SELECT id, timestamp, raw_bytes, decoded_key, key_code FROM key_trace WHERE session_id = ? ORDER BY id ASC', [sessionId]);
+                if (keyResult.length && keyResult[0].values) {
+                    keyResult[0].values.forEach(r => {
+                        traceState.traces.push({
+                            type: 'key',
+                            dbId: r[0],
+                            timestamp: r[1],
+                            rawBytes: r[2],
+                            decodedKey: r[3],
+                            keyCode: r[4]
+                        });
+                    });
+                }
+            } catch (e) { console.error('Error loading key traces:', e); }
+            
+            // Stable sort: timestamp first, then key before screen (input causes output),
+            // then by DB insertion order for same-type same-timestamp events
+            traceState.traces.sort((a, b) => {
+                const dt = a.timestamp - b.timestamp;
+                if (dt !== 0) return dt;
+                if (a.type !== b.type) return a.type === 'key' ? -1 : 1;
+                return a.dbId - b.dbId;
+            });
+            
+            // Initialize screen buffer from first screen trace
+            const firstScreen = traceState.traces.find(t => t.type === 'screen');
+            if (firstScreen) {
+                traceState.screenBuffer = createScreenBuffer(firstScreen.rows, firstScreen.cols);
+            }
+            
+            // Setup event state for trace view
+            eventState = {
+                events: traceState.traces.map((t, idx) => ({
+                    id: idx,
+                    timestamp: t.timestamp,
+                    trace: t
+                })),
+                index: traceState.traces.length - 1,
+                backView: 'modeSelectView',
+                viewType: 'trace',
+                title: `Trace Session ${sessionId}`
+            };
+            
+            excludedEventTypes.clear();
+            filteredEvents = eventState.events;
+            detailsVisible = false;
+            bufferMode = false;
+            document.getElementById('eventBackBtn').onclick = () => { showModeSelect(); bufferMode = false; };
+            document.getElementById('filterContainer').style.display = 'none';
+            updateTraceView();
+            showView('eventView');
+        }
+        
+        // Show snapshot session - queries screen_snapshots table directly
+        // This is the "most foolproof" mode: O(1) direct cell grid rendering, no ANSI parsing needed
+        function showSnapshotSession() {
+            if (!selectedTraceSession) return;
+            const sessionId = selectedTraceSession;
+            
+            traceState.sessionId = sessionId;
+            traceState.traces = [];
+            traceState.lastReplayedIdx = -1;
+            traceState.screenBuffer = null;
+            
+            // Load snapshots from screen_snapshots table (separate from screen_trace)
+            try {
+                const snapshotResult = db.exec('SELECT id, timestamp, cell_data, screen_rows, screen_cols FROM screen_snapshots WHERE session_id = ? ORDER BY id ASC', [sessionId]);
+                if (snapshotResult.length && snapshotResult[0].values) {
+                    snapshotResult[0].values.forEach(r => {
+                        traceState.traces.push({
+                            type: 'snapshot',
+                            dbId: r[0],
+                            timestamp: r[1],
+                            cellData: r[2],  // The actual cell grid blob
+                            rows: r[3],
+                            cols: r[4],
+                            rawBytes: null  // No raw ANSI in snapshot mode
+                        });
+                    });
+                }
+            } catch (e) { console.error('Error loading snapshots:', e); }
+            
+            if (traceState.traces.length === 0) {
+                alert('No snapshots in this session. Snapshots are off by default; Trace mode rebuilds the same screens. To record them: am upaupa log_snapshot on');
+                return;
+            }
+            
+            // Initialize screen buffer from first snapshot
+            const firstSnapshot = traceState.traces[0];
+            if (firstSnapshot && firstSnapshot.cellData) {
+                traceState.screenBuffer = createScreenBuffer(firstSnapshot.rows, firstSnapshot.cols);
+            }
+            
+            // Setup event state for snapshot view
+            eventState = {
+                events: traceState.traces.map((t, idx) => ({
+                    id: idx,
+                    timestamp: t.timestamp,
+                    trace: t
+                })),
+                index: traceState.traces.length - 1,
+                backView: 'modeSelectView',
+                viewType: 'snapshot',
+                title: `Snapshot Session ${sessionId}`
+            };
+            
+            excludedEventTypes.clear();
+            filteredEvents = eventState.events;
+            detailsVisible = false;
+            bufferMode = false;
+            document.getElementById('eventBackBtn').onclick = () => { showModeSelect(); bufferMode = false; };
+            document.getElementById('filterContainer').style.display = 'none';
+            
+            // Apply first snapshot to initialize display
+            if (eventState.events.length > 0) {
+                replaySnapshotToIndex(eventState.index);
+            }
+            updateSnapshotView();
+            showView('eventView');
+        }
+        
+        // Replay snapshot to target index - O(1) direct application
+        // This is the foolproof path: just decode the binary blob directly
+        function replaySnapshotToIndex(targetIdx) {
+            if (targetIdx < 0 || targetIdx >= eventState.events.length) return;
+            const e = eventState.events[targetIdx];
+            if (e.trace && e.trace.cellData) {
+                applySnapshotToBuffer(e.trace.cellData);
+            }
+            traceState.lastReplayedIdx = targetIdx;
+        }
+        
+        // Update the snapshot view (similar to trace view but simpler)
+        function updateSnapshotView() {
+            const events = filteredEvents;
+            const idx = eventState.index;
+            const total = events.length;
+            
+            // Replay snapshot to current index (O(1) operation)
+            replaySnapshotToIndex(idx);
+            
+            // Update page title
+            document.getElementById('pageTitle').textContent = eventState.title || 'Snapshot View';
+            
+            // Update nav
+            document.getElementById('currentStepNum').textContent = idx + 1;
+            document.getElementById('totalSteps').textContent = total;
+            document.getElementById('navFirst').disabled = idx <= 0;
+            document.getElementById('navPrev').disabled = idx <= 0;
+            document.getElementById('navNext').disabled = idx >= total - 1;
+            document.getElementById('navLast').disabled = idx >= total - 1;
+            
+            if (total === 0) {
+                document.getElementById('eventName').textContent = 'No snapshots';
+                document.getElementById('eventTimestamp').textContent = '';
+                document.getElementById('eventContext').innerHTML = '<span style="color:#606060;font-style:italic;">No snapshots captured</span>';
+                document.getElementById('eventRaw').textContent = '';
+                document.getElementById('showBufferBtn').disabled = true;
+                return;
+            }
+            
+            const ev = events[idx];
+            const trace = ev.trace;
+            
+            document.getElementById('eventName').textContent = `Snapshot ${idx + 1} (${trace.rows}×${trace.cols})`;
+            document.getElementById('eventTimestamp').textContent = formatTimestamp(trace.timestamp);
+            document.getElementById('showBufferBtn').disabled = false;
+            
+            // Show snapshot info in context area
+            const contextEl = document.getElementById('eventContext');
+            contextEl.innerHTML = `
+                <div class="event-context-item"><span class="event-context-key">Dimensions:</span><span class="event-context-value">${escapeHtml(trace.rows)} rows × ${escapeHtml(trace.cols)} cols</span></div>
+                <div class="event-context-item"><span class="event-context-key">Data size:</span><span class="event-context-value">${trace.cellData ? trace.cellData.length : 0} bytes</span></div>
+                <div class="event-context-item"><span class="event-context-key">Mode:</span><span class="event-context-value">Direct cell grid (O(1) replay)</span></div>
+            `;
+            
+            // Show hex preview in details
+            if (trace.cellData) {
+                const data = trace.cellData instanceof Uint8Array ? trace.cellData : new Uint8Array(trace.cellData);
+                const hexPreview = Array.from(data.slice(0, 40)).map(b => b.toString(16).padStart(2, '0')).join(' ');
+                document.getElementById('eventRaw').textContent = `Header + first bytes: ${hexPreview}${data.length > 40 ? '...' : ''}`;
+            } else {
+                document.getElementById('eventRaw').textContent = '(no data)';
+            }
+            
+            // If in buffer mode, update that too
+            if (bufferMode) {
+                updateBufferView();
+            }
+        }
+        
+        // Create screen buffer
+        function createScreenBuffer(rows, cols) {
+            return {
+                rows: rows,
+                cols: cols,
+                cells: Array(rows).fill(null).map(() => Array(cols).fill(' ')),
+                attrs: Array(rows).fill(null).map(() => Array(cols).fill(null).map(() => ({}))),
+                cursorRow: 0,
+                cursorCol: 0,
+                savedCursor: { row: 0, col: 0 },
+                savedAttrs: null,
+                currentAttrs: { bold: false, reverse: false, bg: null, fg: null },
+                cursorVisible: true
+            };
+        }
+        
+        // Reset screen buffer to blank state (preserves dimensions)
+        function resetScreenBuffer(buf) {
+            for (let r = 0; r < buf.rows; r++) {
+                for (let c = 0; c < buf.cols; c++) {
+                    buf.cells[r][c] = ' ';
+                    buf.attrs[r][c] = {};
+                }
+            }
+            buf.cursorRow = 0;
+            buf.cursorCol = 0;
+            buf.savedCursor = { row: 0, col: 0 };
+            buf.savedAttrs = null;
+            buf.currentAttrs = { bold: false, reverse: false, bg: null, fg: null };
+            buf.cursorVisible = true;
+        }
+        
+        // Handle screen dimension changes from trace data
+        function handleScreenResize(newRows, newCols) {
+            const buf = traceState.screenBuffer;
+            if (!buf || (buf.rows === newRows && buf.cols === newCols)) return;
+            const oldCells = buf.cells;
+            const oldAttrs = buf.attrs;
+            const oldRows = buf.rows;
+            const oldCols = buf.cols;
+            buf.rows = newRows;
+            buf.cols = newCols;
+            buf.cells = Array(newRows).fill(null).map(() => Array(newCols).fill(' '));
+            buf.attrs = Array(newRows).fill(null).map(() => Array(newCols).fill(null).map(() => ({})));
+            const copyRows = Math.min(oldRows, newRows);
+            const copyCols = Math.min(oldCols, newCols);
+            for (let r = 0; r < copyRows; r++) {
+                for (let c = 0; c < copyCols; c++) {
+                    buf.cells[r][c] = oldCells[r][c];
+                    buf.attrs[r][c] = oldAttrs[r][c];
+                }
+            }
+            buf.cursorRow = Math.min(buf.cursorRow, newRows - 1);
+            buf.cursorCol = Math.min(buf.cursorCol, newCols - 1);
+        }
+        
+        // Replay screen traces to target index: forward steps apply only the
+        // new traces; a backward step replays from the session start.
+        function replayTraceToIndex(targetIdx) {
+            const lastIdx = traceState.lastReplayedIdx;
+            if (traceState.screenBuffer && lastIdx >= 0 && targetIdx >= lastIdx) {
+                // Forward: apply only new screen traces
+                for (let i = lastIdx + 1; i <= targetIdx; i++) {
+                    const e = eventState.events[i];
+                    if (e.trace.type === 'screen' && e.trace.rawBytes && e.trace.rawBytes.length > 0) {
+                        handleScreenResize(e.trace.rows, e.trace.cols);
+                        applyAnsiToBuffer(traceState.screenBuffer, e.trace.rawBytes);
+                    }
+                }
+            } else {
+                // Backward or uninitialized: full replay from beginning
+                const firstScreen = eventState.events.find(e => e.trace.type === 'screen');
+                if (firstScreen) {
+                    if (!traceState.screenBuffer) {
+                        traceState.screenBuffer = createScreenBuffer(firstScreen.trace.rows, firstScreen.trace.cols);
+                    } else {
+                        traceState.screenBuffer.rows = firstScreen.trace.rows;
+                        traceState.screenBuffer.cols = firstScreen.trace.cols;
+                        traceState.screenBuffer.cells = Array(firstScreen.trace.rows).fill(null).map(() => Array(firstScreen.trace.cols).fill(' '));
+                        traceState.screenBuffer.attrs = Array(firstScreen.trace.rows).fill(null).map(() => Array(firstScreen.trace.cols).fill(null).map(() => ({})));
+                        resetScreenBuffer(traceState.screenBuffer);
+                    }
+                } else if (!traceState.screenBuffer) {
+                    traceState.screenBuffer = createScreenBuffer(24, 80);
+                } else {
+                    resetScreenBuffer(traceState.screenBuffer);
+                }
+                for (let i = 0; i <= targetIdx; i++) {
+                    const e = eventState.events[i];
+                    if (e.trace.type === 'screen' && e.trace.rawBytes && e.trace.rawBytes.length > 0) {
+                        handleScreenResize(e.trace.rows, e.trace.cols);
+                        applyAnsiToBuffer(traceState.screenBuffer, e.trace.rawBytes);
+                    }
+                }
+            }
+            traceState.lastReplayedIdx = targetIdx;
+        }
+        
+        // Apply a cell grid snapshot directly to the screen buffer.
+        // Decodes the binary format: 10-byte header + rows*cols*3 body.
+        // Returns true if snapshot was successfully applied.
+        function applySnapshotToBuffer(cellData) {
+            if (!cellData) return false;
+            const data = cellData instanceof Uint8Array ? cellData : new Uint8Array(cellData);
+            if (data.length < 10) return false;
+            
+            // Header: rows(u16 LE), cols(u16 LE), cursor_row(u16 LE), cursor_col(u16 LE), cursor_visible(u8), reserved(u8)
+            const rows = data[0] | (data[1] << 8);
+            const cols = data[2] | (data[3] << 8);
+            const cursorRow = data[4] | (data[5] << 8);
+            const cursorCol = data[6] | (data[7] << 8);
+            const cursorVisible = data[8] !== 0;
+            
+            if (rows === 0 || cols === 0 || rows > 300 || cols > 300) return false;
+            const expectedSize = 10 + rows * cols * 3;
+            if (data.length < expectedSize) return false;
+            
+            // Ensure buffer has correct dimensions
+            if (!traceState.screenBuffer || traceState.screenBuffer.rows !== rows || traceState.screenBuffer.cols !== cols) {
+                traceState.screenBuffer = createScreenBuffer(rows, cols);
+            }
+            
+            const buf = traceState.screenBuffer;
+            buf.cursorRow = Math.min(cursorRow, rows - 1);
+            buf.cursorCol = Math.min(cursorCol, cols - 1);
+            buf.cursorVisible = cursorVisible;
+            buf.currentAttrs = { bold: false, reverse: false, bg: null, fg: null };
+            
+            // Body: 3 bytes per cell (u16 LE char + u8 attr packed as bold:0, reverse:1, grey_bg:2, red_fg:3)
+            let offset = 10;
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const charCode = data[offset] | (data[offset + 1] << 8);
+                    const attr = data[offset + 2];
+                    offset += 3;
+                    
+                    buf.cells[r][c] = charCode <= 0x20 ? ' ' : String.fromCharCode(charCode);
+                    buf.attrs[r][c] = {
+                        bold: !!(attr & 1),
+                        reverse: !!(attr & 2),
+                        bg: (attr & 4) ? 'grey' : null,
+                        fg: (attr & 8) ? 'red' : null
+                    };
+                }
+            }
+            
+            return true;
+        }
+        
+        // ============================================================
+        // Comprehensive VT100/ANSI parser — handles every sequence
+        // that ng's Screen produces, plus graceful skip of unknowns.
+        //
+        // ng Screen methods produce exactly:
+        //   ESC[row;colH  ESC[2J  ESC[2K  ESC[1m  ESC[0m  ESC[7m
+        //   ESC[27m  ESC[100m  ESC[49m  ESC[?25l  ESC[?25h
+        //   ESC7  ESC8
+        //
+        // This parser also handles cursor movement (A/B/C/D),
+        // erase variants (0J/1J, 0K/1K), backspace, and full reset
+        // for robustness against any future Screen additions.
+        // ============================================================
+        function applyAnsiToBuffer(buffer, bytes) {
+            if (!buffer || !bytes) return;
+            const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+            let i = 0;
+            while (i < data.length) {
+                // --- ESC sequences ---
+                if (data[i] === 0x1b) {
+                    if (i + 1 >= data.length) { i++; continue; }
+                    const next = data[i + 1];
+                    // CSI: ESC [
+                    if (next === 0x5b) {
+                        i += 2;
+                        let isPrivate = false;
+                        if (i < data.length && data[i] === 0x3f) { isPrivate = true; i++; }
+                        // Read parameter bytes (0x30-0x3F: digits, semicolons, etc.)
+                        let params = '';
+                        while (i < data.length && data[i] >= 0x30 && data[i] <= 0x3f) {
+                            params += String.fromCharCode(data[i]); i++;
+                        }
+                        // Skip intermediate bytes (0x20-0x2F) — ng doesn't use these
+                        while (i < data.length && data[i] >= 0x20 && data[i] <= 0x2f) { i++; }
+                        // Final byte (0x40-0x7E)
+                        if (i >= data.length) continue;
+                        const final = data[i]; i++;
+                        if (final < 0x40 || final > 0x7e) continue;
+                        const nums = params.split(';').map(s => parseInt(s) || 0);
+                        if (isPrivate) {
+                            // ?25h / ?25l — cursor visibility
+                            if ((final === 0x68 || final === 0x6c) && nums[0] === 25) {
+                                buffer.cursorVisible = (final === 0x68);
+                            }
+                            continue;
+                        }
+                        switch (final) {
+                            case 0x48: case 0x66: { // H, f — Cursor position
+                                const row = Math.max(0, (nums[0] || 1) - 1);
+                                const col = Math.max(0, ((nums.length > 1 ? nums[1] : 1) || 1) - 1);
+                                buffer.cursorRow = Math.min(row, buffer.rows - 1);
+                                buffer.cursorCol = Math.min(col, buffer.cols - 1);
+                                break;
+                            }
+                            case 0x41: { // A — Cursor up
+                                buffer.cursorRow = Math.max(0, buffer.cursorRow - (nums[0] || 1));
+                                break;
+                            }
+                            case 0x42: { // B — Cursor down
+                                buffer.cursorRow = Math.min(buffer.rows - 1, buffer.cursorRow + (nums[0] || 1));
+                                break;
+                            }
+                            case 0x43: { // C — Cursor forward
+                                buffer.cursorCol = Math.min(buffer.cols - 1, buffer.cursorCol + (nums[0] || 1));
+                                break;
+                            }
+                            case 0x44: { // D — Cursor backward
+                                buffer.cursorCol = Math.max(0, buffer.cursorCol - (nums[0] || 1));
+                                break;
+                            }
+                            case 0x4a: { // J — Erase in display
+                                const mode = nums[0] || 0;
+                                if (mode === 2) {
+                                    for (let r = 0; r < buffer.rows; r++)
+                                        for (let c = 0; c < buffer.cols; c++) {
+                                            buffer.cells[r][c] = ' '; buffer.attrs[r][c] = {};
+                                        }
+                                } else if (mode === 0) {
+                                    for (let c = buffer.cursorCol; c < buffer.cols; c++) {
+                                        buffer.cells[buffer.cursorRow][c] = ' '; buffer.attrs[buffer.cursorRow][c] = {};
+                                    }
+                                    for (let r = buffer.cursorRow + 1; r < buffer.rows; r++)
+                                        for (let c = 0; c < buffer.cols; c++) {
+                                            buffer.cells[r][c] = ' '; buffer.attrs[r][c] = {};
+                                        }
+                                } else if (mode === 1) {
+                                    for (let r = 0; r < buffer.cursorRow; r++)
+                                        for (let c = 0; c < buffer.cols; c++) {
+                                            buffer.cells[r][c] = ' '; buffer.attrs[r][c] = {};
+                                        }
+                                    for (let c = 0; c <= buffer.cursorCol; c++) {
+                                        buffer.cells[buffer.cursorRow][c] = ' '; buffer.attrs[buffer.cursorRow][c] = {};
+                                    }
+                                }
+                                break;
+                            }
+                            case 0x4b: { // K — Erase in line
+                                const mode = nums[0] || 0;
+                                const r = buffer.cursorRow;
+                                if (r >= buffer.rows) break;
+                                if (mode === 2) {
+                                    for (let c = 0; c < buffer.cols; c++) {
+                                        buffer.cells[r][c] = ' '; buffer.attrs[r][c] = {};
+                                    }
+                                } else if (mode === 0) {
+                                    for (let c = buffer.cursorCol; c < buffer.cols; c++) {
+                                        buffer.cells[r][c] = ' '; buffer.attrs[r][c] = {};
+                                    }
+                                } else if (mode === 1) {
+                                    for (let c = 0; c <= buffer.cursorCol; c++) {
+                                        buffer.cells[r][c] = ' '; buffer.attrs[r][c] = {};
+                                    }
+                                }
+                                break;
+                            }
+                            case 0x6d: { // m — SGR
+                                const codes = params === '' ? [0] : nums;
+                                for (const code of codes) {
+                                    switch (code) {
+                                        case 0:  buffer.currentAttrs = { bold: false, reverse: false, bg: null, fg: null }; break;
+                                        case 1:  buffer.currentAttrs.bold = true; break;
+                                        case 7:  buffer.currentAttrs.reverse = true; break;
+                                        case 22: buffer.currentAttrs.bold = false; break;
+                                        case 27: buffer.currentAttrs.reverse = false; break;
+                                        case 31: buffer.currentAttrs.fg = 'red'; break;
+                                        case 39: buffer.currentAttrs.fg = null; break;
+                                        case 49: buffer.currentAttrs.bg = null; break;
+                                        case 100: buffer.currentAttrs.bg = 'grey'; break;
+                                    }
+                                }
+                                break;
+                            }
+                            // All other CSI finals: ignore gracefully
+                        }
+                        continue;
+                    }
+                    // DEC save cursor: ESC 7
+                    if (next === 0x37) {
+                        buffer.savedCursor = { row: buffer.cursorRow, col: buffer.cursorCol };
+                        buffer.savedAttrs = { ...buffer.currentAttrs };
+                        i += 2; continue;
+                    }
+                    // DEC restore cursor: ESC 8
+                    if (next === 0x38) {
+                        buffer.cursorRow = buffer.savedCursor.row;
+                        buffer.cursorCol = buffer.savedCursor.col;
+                        if (buffer.savedAttrs) buffer.currentAttrs = { ...buffer.savedAttrs };
+                        i += 2; continue;
+                    }
+                    // ESC c — Full reset
+                    if (next === 0x63) {
+                        resetScreenBuffer(buffer);
+                        i += 2; continue;
+                    }
+                    // Unknown ESC sequence — skip ESC + next byte
+                    i += 2; continue;
+                }
+                // --- Control characters ---
+                if (data[i] === 0x0d) { buffer.cursorCol = 0; i++; continue; }               // CR
+                if (data[i] === 0x0a) {                                                       // LF
+                    if (buffer.cursorRow < buffer.rows - 1) buffer.cursorRow++;
+                    i++; continue;
+                }
+                if (data[i] === 0x09) {                                                       // Tab
+                    buffer.cursorCol = Math.min(((buffer.cursorCol + 8) & ~7), buffer.cols - 1);
+                    i++; continue;
+                }
+                if (data[i] === 0x08) {                                                       // Backspace
+                    if (buffer.cursorCol > 0) buffer.cursorCol--;
+                    i++; continue;
+                }
+                if (data[i] < 0x20 || data[i] === 0x7f) { i++; continue; }                   // Other controls / DEL
+                // --- UTF-8 multi-byte ---
+                if (data[i] >= 0x80) {
+                    let charBytes = 1, codePoint = 0;
+                    if ((data[i] & 0xe0) === 0xc0) { charBytes = 2; codePoint = data[i] & 0x1f; }
+                    else if ((data[i] & 0xf0) === 0xe0) { charBytes = 3; codePoint = data[i] & 0x0f; }
+                    else if ((data[i] & 0xf8) === 0xf0) { charBytes = 4; codePoint = data[i] & 0x07; }
+                    else { i++; continue; }
+                    let valid = true;
+                    for (let b = 1; b < charBytes; b++) {
+                        if (i + b >= data.length || (data[i + b] & 0xc0) !== 0x80) { valid = false; break; }
+                        codePoint = (codePoint << 6) | (data[i + b] & 0x3f);
+                    }
+                    if (valid && buffer.cursorRow < buffer.rows && buffer.cursorCol < buffer.cols) {
+                        buffer.cells[buffer.cursorRow][buffer.cursorCol] = String.fromCodePoint(codePoint);
+                        buffer.attrs[buffer.cursorRow][buffer.cursorCol] = { ...buffer.currentAttrs };
+                        buffer.cursorCol++;
+                        if (buffer.cursorCol >= buffer.cols) {
+                            buffer.cursorCol = 0;
+                            if (buffer.cursorRow < buffer.rows - 1) buffer.cursorRow++;
+                        }
+                    }
+                    i += charBytes; continue;
+                }
+                // --- Printable ASCII (0x20-0x7E) ---
+                if (buffer.cursorRow < buffer.rows && buffer.cursorCol < buffer.cols) {
+                    buffer.cells[buffer.cursorRow][buffer.cursorCol] = String.fromCharCode(data[i]);
+                    buffer.attrs[buffer.cursorRow][buffer.cursorCol] = { ...buffer.currentAttrs };
+                    buffer.cursorCol++;
+                    if (buffer.cursorCol >= buffer.cols) {
+                        buffer.cursorCol = 0;
+                        if (buffer.cursorRow < buffer.rows - 1) buffer.cursorRow++;
+                    }
+                }
+                i++;
+            }
+        }
+        
+        // Render screen buffer to HTML
+        function renderScreenBuffer(buffer) {
+            if (!buffer) return '<span class="na-text">(no screen data)</span>';
+            let html = '';
+            for (let row = 0; row < buffer.rows; row++) {
+                html += '<div class="line">';
+                for (let col = 0; col < buffer.cols; col++) {
+                    const ch = buffer.cells[row][col] || ' ';
+                    const attrs = buffer.attrs?.[row]?.[col] || {};
+                    
+                    // Build style string
+                    let style = '';
+                    if (attrs.bold) {
+                        style += 'font-weight:bold;';
+                    }
+                    if (attrs.reverse) {
+                        style += 'color:#0a0a0a;background:#d0d0d0;';
+                    }
+                    if (attrs.fg === 'red') {
+                        style += 'color:#ff6b6b;';
+                    }
+                    if (attrs.bg === 'grey') {
+                        style += 'background:#3a3a3a;';
+                    }
+                    
+                    // Always use span to preserve spaces for positioning
+                    const escapedCh = ch === ' ' ? '&nbsp;' : escapeHtml(ch);
+                    if (style) {
+                        html += `<span style="${style}">${escapedCh}</span>`;
+                    } else {
+                        html += escapedCh;
+                    }
+                }
+                html += '</div>';
+            }
+            return html;
+        }
+        
+        // Update trace view
+        function updateTraceView() {
+            const idx = eventState.index;
+            const ev = eventState.events[idx];
+            if (!ev) return;
+            
+            const trace = ev.trace;
+            const eventName = trace.type === 'screen' ? 'Screen flush' : `Key: ${trace.decodedKey || 'unknown'}`;
+            document.getElementById('eventName').textContent = eventName;
+            document.getElementById('eventTimestamp').textContent = formatTimestamp(trace.timestamp);
+            
+            // Context
+            let contextHtml = '';
+            if (trace.type === 'screen') {
+                contextHtml = `<div class="event-context-item">
+                    <span class="event-context-key">Type:</span>
+                    <span class="event-context-value">Screen output (${escapeHtml(trace.rows)}\u00d7${escapeHtml(trace.cols)})</span>
+                </div>`;
+            } else {
+                contextHtml = `<div class="event-context-item">
+                    <span class="event-context-key">Key:</span>
+                    <span class="event-context-value">${escapeHtml(trace.decodedKey || 'unknown')}</span>
+                </div>`;
+                if (trace.keyCode !== null && trace.keyCode !== undefined) {
+                    const keyCode = Number(trace.keyCode);
+                    const keyCodeText = Number.isInteger(keyCode) && keyCode >= 0
+                        ? '0x' + keyCode.toString(16).padStart(2, '0')
+                        : escapeHtml(trace.keyCode);
+                    contextHtml += `<div class="event-context-item">
+                        <span class="event-context-key">Key code:</span>
+                        <span class="event-context-value">${keyCodeText}</span>
+                    </div>`;
+                }
+            }
+            document.getElementById('eventContext').innerHTML = contextHtml;
+            
+            // Reconstruct screen up to this point (incremental when possible)
+            replayTraceToIndex(idx);
+            
+            // Show buffer button for trace mode
+            document.getElementById('showBufferBtn').style.display = 'inline-block';
+            document.getElementById('toggleDetailsBtn').style.display = 'none';
+            
+            // Update navigation
+            document.getElementById('pageTitle').textContent = eventState.title;
+            document.getElementById('currentStepNum').textContent = idx + 1;
+            document.getElementById('totalSteps').textContent = eventState.events.length;
+            document.getElementById('navFirst').onclick = () => { eventState.index = 0; updateTraceView(); if (bufferMode) updateBufferView(); };
+            document.getElementById('navPrev').onclick = () => { if (eventState.index > 0) { eventState.index--; updateTraceView(); if (bufferMode) updateBufferView(); } };
+            document.getElementById('navNext').onclick = () => { if (eventState.index < eventState.events.length - 1) { eventState.index++; updateTraceView(); if (bufferMode) updateBufferView(); } };
+            document.getElementById('navLast').onclick = () => { eventState.index = eventState.events.length - 1; updateTraceView(); if (bufferMode) updateBufferView(); };
+        }
+        
+        // Show a gstage session
+        function showSession(sessionIdx) {
+            const s = sessions[sessionIdx];
+            const sessionEvents = allGstageEvents.slice(s.startIdx, s.endIdx + 1);
+            // Get last non-empty buffer for title
+            let sessionName = 'g';
+            for (let j = sessionEvents.length - 1; j >= 0; j--) {
+                const buf = reconstructBuffer(sessionEvents, j);
+                if (buf && buf.trim().length > 0) {
+                    sessionName = truncateText(buf);
+                    break;
+                }
+            }
+            
+            eventState = {
+                events: sessionEvents,
+                index: 0,
+                backView: 'sessionListView',
+                viewType: 'gstage',
+                title: sessionName
+            };
+            excludedEventTypes.clear();
+            applyFilter();
+            eventState.index = filteredEvents.length > 0 ? filteredEvents.length - 1 : 0;
+            detailsVisible = false;
+            bufferMode = false;
+            document.getElementById('eventBackBtn').onclick = () => { showView('sessionListView'); bufferMode = false; };
+            populateFilterDropdown();
+            updateEventView();
+            showView('eventView');
+        }
+        
+        // Show gtext events for a gentry
+        function showGentryGtext(gid, gentryText) {
+            const title = truncateText(gentryText);
+            eventState = { events: [], index: 0, backView: 'gentryListView', viewType: 'gtext', gid: gid, title: title };
+            try {
+                const result = db.exec(`
+                    SELECT id, timestamp, stage, event
+                    FROM events
+                    WHERE json_extract(stage, '$.stage_id') = 'gtext'
+                      AND json_extract(event, '$.event_id.gid') = ?
+                      AND session_id = ?
+                    ORDER BY id ASC
+                `, [gid, selectedTraceSession]);
+                if (result.length && result[0].values) {
+                    eventState.events = result[0].values.map(r => ({
+                        id: r[0],
+                        timestamp: r[1],
+                        stage: safeJsonParse(r[2]),
+                        event: safeJsonParse(r[3])
+                    }));
+                }
+            } catch (e) { console.error(e); }
+            
+            excludedEventTypes.clear();
+            applyFilter();
+            eventState.index = filteredEvents.length > 0 ? filteredEvents.length - 1 : 0;
+            detailsVisible = false;
+            bufferMode = false;
+            document.getElementById('eventBackBtn').onclick = () => { showView('gentryListView'); bufferMode = false; };
+            populateFilterDropdown();
+            updateEventView();
+            showView('eventView');
+        }
+        
+        // Filter functions
+        function applyFilter() {
+            filteredEvents = eventState.events.filter(ev => {
+                const eid = getEventId(ev.event);
+                return !excludedEventTypes.has(eid);
+            });
+        }
+        
+        // Toggle filter dropdown menu
+        function toggleFilterMenu() {
+            const menu = document.getElementById('filterMenu');
+            menu.classList.toggle('open');
+        }
+        
+        // Clickable lists built from database rows: one delegated listener, data looked up by index.
+        // Registered on <body> so stopPropagation() (filter toggles) keeps the menu-closing
+        // listener on document from firing.
+        document.body.addEventListener('click', (e) => {
+            const el = e.target.closest('[data-action]');
+            if (!el) return;
+            const index = Number(el.dataset.index);
+            switch (el.dataset.action) {
+                case 'select-session': {
+                    const row = sessionPickerRows[index];
+                    if (row) selectSession(row.sessionId, row.timeStr);
+                    break;
+                }
+                case 'show-session':
+                    if (sessions[index]) showSession(index);
+                    break;
+                case 'show-gentry': {
+                    const row = gentryRows[index];
+                    if (row) showGentryGtext(row.gid, row.text);
+                    break;
+                }
+                case 'toggle-filter':
+                    if (index >= 0 && index < filterMenuTypes.length) toggleEventFilter(e, filterMenuTypes[index]);
+                    break;
+            }
+        });
+        
+        // Close filter menu when clicking outside
+        document.addEventListener('click', (e) => {
+            const container = document.querySelector('.filter-container');
+            const menu = document.getElementById('filterMenu');
+            if (container && !container.contains(e.target)) {
+                menu.classList.remove('open');
+            }
+        });
+        
+        // Populate filter menu with checkboxes
+        function populateFilterDropdown() {
+            const menu = document.getElementById('filterMenu');
+            const eventTypes = new Set();
+            eventState.events.forEach(ev => {
+                const eid = getEventId(ev.event);
+                if (eid) eventTypes.add(eid);
+            });
+            
+            const sortedTypes = Array.from(eventTypes).sort();
+            filterMenuTypes = sortedTypes;
+            menu.innerHTML = sortedTypes.map((eid, index) => {
+                const isExcluded = excludedEventTypes.has(eid);
+                const displayName = String(eid).replace(/_/g, ' ');
+                return `<div class="filter-menu-item${isExcluded ? ' checked' : ''}" data-action="toggle-filter" data-index="${index}">
+                    <input type="checkbox" ${isExcluded ? 'checked' : ''}>
+                    <span>${escapeHtml(displayName)}</span>
+                </div>`;
+            }).join('');
+            
+            updateFilterCount();
+        }
+        
+        // Toggle a single event type filter
+        function toggleEventFilter(event, eid) {
+            event.stopPropagation();
+            if (excludedEventTypes.has(eid)) {
+                excludedEventTypes.delete(eid);
+            } else {
+                excludedEventTypes.add(eid);
+            }
+            applyFilter();
+            eventState.index = Math.min(eventState.index, Math.max(0, filteredEvents.length - 1));
+            populateFilterDropdown();
+            updateEventView();
+        }
+        
+        // Update the filter count badge
+        function updateFilterCount() {
+            const count = excludedEventTypes.size;
+            const countEl = document.getElementById('filterCount');
+            countEl.textContent = count;
+            countEl.classList.toggle('zero', count === 0);
+        }
+        
+        function safeJsonParse(s) {
+            if (!s) return null;
+            try { return JSON.parse(s); } catch { return s; }
+        }
+        
+        // Apply diff to reconstruct buffer
+        // Diff format: @pos[+|-|~]len:content
+        // + = insertion, - = deletion, ~ = replacement
+        function applyDiff(buf, diff) {
+            if (!diff) return buf;
+            
+            // Parse diff format: @position[operation]length:content
+            const m = diff.match(/^@(\d+)([+\-~])(\d+):(.*)$/s);
+            if (!m) return buf;
+            
+            const pos = parseInt(m[1]);
+            const op = m[2];
+            const len = parseInt(m[3]);
+            let content = m[4];
+            
+            // Handle replacement format: @pos~oldlen:newlen:newcontent
+            if (op === '~') {
+                const colonIdx = content.indexOf(':');
+                if (colonIdx !== -1) {
+                    content = content.substring(colonIdx + 1);
+                }
+            }
+            
+            // Handle truncation marker
+            if (content.endsWith('...')) {
+                content = content.slice(0, -3);
+            }
+            
+            // Decode escape sequences in content
+            content = decodeEscapes(content);
+            
+            // Apply the operation
+            if (op === '+') {
+                // Insertion at pos
+                return buf.slice(0, pos) + content + buf.slice(pos);
+            } else if (op === '-') {
+                // Deletion at pos of len chars
+                return buf.slice(0, pos) + buf.slice(pos + len);
+            } else if (op === '~') {
+                // Replacement: remove len chars at pos, insert content
+                return buf.slice(0, pos) + content + buf.slice(pos + len);
+            }
+            return buf;
+        }
+        
+        // Decode escape sequences in diff content
+        function decodeEscapes(s) {
+            return s
+                .replace(/\\n/g, '\n')
+                .replace(/\\t/g, '\t')
+                .replace(/\\r/g, '\r')
+                .replace(/\\\\/g, '\\');
+        }
+        
+        // Convert buffer for display - convert tabs to visible representation
+        function formatBufferForDisplay(buf) {
+            // Tabs are stored as \t in the buffer, but we want to show them explicitly
+            // Replace each tab with a visible representation (→ followed by spaces to align)
+            // For simplicity, replace tabs with actual tab characters so <pre> renders them
+            return buf;
+        }
+        
+        // Cache for gentry text lookups
+        let gentryTextCache = {};
+        
+        function getGentryText(gid) {
+            if (!gid) return null;
+            if (gentryTextCache[gid] !== undefined) return gentryTextCache[gid];
+            try {
+                const result = db.exec('SELECT text FROM gentries WHERE id = ?', [gid]);
+                if (result.length && result[0].values.length) {
+                    gentryTextCache[gid] = result[0].values[0][0] || '';
+                    return gentryTextCache[gid];
+                }
+            } catch (e) {}
+            gentryTextCache[gid] = null;
+            return null;
+        }
+        
+        // Reconstruct buffer state and cursor position up to a given event index
+        // Returns: { buffer, cursorPos }
+        function reconstructBufferWithCursor(events, upToIndex) {
+            let buf = '';
+            let cursorPos = 0;
+            let draftCache = '';  // Preserved draft when navigating history
+            let draftCursor = 0;
+            let inHistory = false;  // Whether currently viewing a history entry
+            
+            // Track if previous event was arrow navigation
+            let prevWasArrowNav = false;
+            
+            for (let i = 0; i <= upToIndex && i < events.length; i++) {
+                const e = events[i].event;
+                if (!e) continue;
+                
+                const eid = getEventId(e);
+                const eventGid = getEventGid(e);
+                const ctx = e.context || {};
+                
+                // Handle gstage_text_edit that follows arrow navigation
+                // The arrow nav already loaded the gentry text, this edit just records the change
+                // We only update cursor position from this event, not content
+                if (eid === 'gstage_text_edit' && prevWasArrowNav) {
+                    if (ctx.ending_cursor_position !== undefined && ctx.ending_cursor_position !== null) {
+                        cursorPos = ctx.ending_cursor_position;
+                    }
+                    prevWasArrowNav = false;
+                    continue;
+                }
+                
+                // Reset flag for non-navigation events
+                if (eid !== 'gstage_arrow_navigate') {
+                    prevWasArrowNav = false;
+                }
+                
+                // Handle gtext_open - use the content logged at open time
+                if (eid === 'gtext_open') {
+                    if (ctx.new_content !== undefined && ctx.new_content !== null) {
+                        buf = ctx.new_content;
+                        cursorPos = buf.length;
+                    } else {
+                        buf = '';
+                        cursorPos = 0;
+                    }
+                    continue;
+                }
+                
+                // Handle gtext_close - no buffer change
+                if (eid === 'gtext_close') {
+                    continue;
+                }
+                
+                // Handle arrow navigation (up/down through history)
+                // This REPLACES the buffer completely, so skip any other content processing
+                if (eid === 'gstage_arrow_navigate') {
+                    const direction = ctx.keys_typed;
+                    
+                    if (direction === 'up_arrow') {
+                        // Going up into history
+                        if (!inHistory) {
+                            // First time going up - cache current draft
+                            draftCache = buf;
+                            draftCursor = cursorPos;
+                        }
+                        inHistory = true;
+                        
+                        // Load the gentry text if gid is present
+                        if (eventGid) {
+                            const gentryText = getGentryText(eventGid);
+                            if (gentryText !== null) {
+                                buf = gentryText;
+                                // Update cursor from context AFTER loading text
+                                if (ctx.ending_cursor_position !== undefined && ctx.ending_cursor_position !== null) {
+                                    cursorPos = ctx.ending_cursor_position;
+                                } else {
+                                    cursorPos = gentryText.length;
+                                }
+                            }
+                        }
+                    } else if (direction === 'down_arrow') {
+                        if (eventGid) {
+                            // Still in history, load different entry
+                            const gentryText = getGentryText(eventGid);
+                            if (gentryText !== null) {
+                                buf = gentryText;
+                                // Update cursor from context AFTER loading text
+                                if (ctx.ending_cursor_position !== undefined && ctx.ending_cursor_position !== null) {
+                                    cursorPos = ctx.ending_cursor_position;
+                                } else {
+                                    cursorPos = gentryText.length;
+                                }
+                            }
+                        } else {
+                            // Returned to draft (gid is null)
+                            buf = draftCache;
+                            cursorPos = draftCursor;
+                            inHistory = false;
+                        }
+                    }
+                    // Mark that we just processed arrow navigation
+                    // The next gstage_text_edit (if any) should only update cursor, not content
+                    prevWasArrowNav = true;
+                    continue;
+                }
+                
+                // Handle clear entry (Alt+G)
+                if (eid === 'gstage_clear_entry') {
+                    buf = '';
+                    cursorPos = 0;
+                    draftCache = '';
+                    draftCursor = 0;
+                    inHistory = false;
+                    continue;
+                }
+                
+                // Handle gstage_enter (starting fresh)
+                if (eid === 'gstage_enter') {
+                    buf = '';
+                    cursorPos = 0;
+                    draftCache = '';
+                    draftCursor = 0;
+                    inHistory = false;
+                    continue;
+                }
+                
+                // Handle help menu open - /g was typed and Enter pressed
+                // The /g command is stripped from the buffer at cursor position
+                if (eid === 'gstage_help_open') {
+                    // Strip /g from buffer at cursor position (cursor is after /g)
+                    const slashGPos = cursorPos - 2;
+                    if (slashGPos >= 0 && buf.slice(slashGPos, cursorPos) === '/g') {
+                        buf = buf.slice(0, slashGPos) + buf.slice(cursorPos);
+                        cursorPos = slashGPos;
+                    } else if (buf.endsWith('/g')) {
+                        // Fallback: strip from end
+                        buf = buf.slice(0, buf.length - 2);
+                        cursorPos = Math.max(0, cursorPos - 2);
+                    }
+                    continue;
+                }
+                
+                // Handle delete request - /gg was typed and Enter pressed
+                // The /gg command is stripped from the buffer at cursor position
+                if (eid === 'gstage_delete_request') {
+                    // Strip /gg from buffer at cursor position (cursor is after /gg)
+                    const slashGGPos = cursorPos - 3;
+                    if (slashGGPos >= 0 && buf.slice(slashGGPos, cursorPos) === '/gg') {
+                        buf = buf.slice(0, slashGGPos) + buf.slice(cursorPos);
+                        cursorPos = slashGGPos;
+                    } else if (buf.endsWith('/gg')) {
+                        // Fallback: strip from end
+                        buf = buf.slice(0, buf.length - 3);
+                        cursorPos = Math.max(0, cursorPos - 3);
+                    }
+                    continue;
+                }
+                
+                // Handle delete confirmation events
+                // After gentry_delete, buffer is cleared (new session starts)
+                // After gstage_delete_cancelled, buffer stays as-is (without /gg)
+                if (eid === 'gentry_delete') {
+                    buf = '';
+                    cursorPos = 0;
+                    draftCache = '';
+                    draftCursor = 0;
+                    inHistory = false;
+                    continue;
+                }
+                
+                // Cancelled delete - buffer stays as-is (already has /gg stripped)
+                if (eid === 'gstage_delete_cancelled') {
+                    continue;
+                }
+                
+                // Handle n/g confirm request - menu is opening, buffer stays as-is
+                if (eid === 'gstage_confirm_request') {
+                    continue;
+                }
+                
+                // Handle n/g confirm events
+                // After gstage_confirm_new or gstage_confirm_existing, buffer clears (new session)
+                // After gstage_confirm_cancelled, buffer stays as-is
+                if (eid === 'gstage_confirm_new' || eid === 'gstage_confirm_existing') {
+                    buf = '';
+                    cursorPos = 0;
+                    draftCache = '';
+                    draftCursor = 0;
+                    inHistory = false;
+                    continue;
+                }
+                
+                // Cancelled n/g confirm - buffer stays as-is
+                if (eid === 'gstage_confirm_cancelled') {
+                    continue;
+                }
+                
+                // Help menu close - buffer stays as-is (already had /g stripped when opened)
+                if (eid === 'gstage_help_close' || eid === 'gstage_rephrase') {
+                    continue;
+                }
+                
+                // gentry_open, gentry_create, and gstage_exit end sessions
+                if (eid === 'gentry_open' || eid === 'gentry_create' || eid === 'gstage_exit') {
+                    buf = '';
+                    cursorPos = 0;
+                    draftCache = '';
+                    draftCursor = 0;
+                    inHistory = false;
+                    continue;
+                }
+                
+                // Handle content changes via context (works for both gstage_text_edit and gtext_edit)
+                if (ctx.new_content !== undefined && ctx.new_content !== null) {
+                    buf = ctx.new_content;
+                } else if (ctx.content_diff) {
+                    buf = applyDiff(buf, ctx.content_diff);
+                }
+                
+                // Update cursor position from context after processing content
+                if (ctx.ending_cursor_position !== undefined && ctx.ending_cursor_position !== null) {
+                    cursorPos = ctx.ending_cursor_position;
+                }
+            }
+            
+            // Clamp cursor to buffer bounds
+            cursorPos = Math.max(0, Math.min(cursorPos, buf.length));
+            
+            return { buffer: buf, cursorPos };
+        }
+        
+        // Legacy wrapper for compatibility
+        function reconstructBuffer(events, upToIndex) {
+            return reconstructBufferWithCursor(events, upToIndex).buffer;
+        }
+        
+        // Get history navigation state at a given event index
+        function getHistoryState(events, upToIndex) {
+            let draftCache = '';
+            let inHistory = false;
+            let historyGid = null;
+            
+            for (let i = 0; i <= upToIndex && i < events.length; i++) {
+                const e = events[i].event;
+                if (!e) continue;
+                
+                const eid = getEventId(e);
+                const eventGid = getEventGid(e);
+                const ctx = e.context || {};
+                
+                if (eid === 'gstage_arrow_navigate') {
+                    const direction = ctx.keys_typed;
+                    
+                    if (direction === 'up_arrow') {
+                        inHistory = true;
+                        if (eventGid) historyGid = eventGid;
+                    } else if (direction === 'down_arrow') {
+                        if (eventGid) {
+                            historyGid = eventGid;
+                        } else {
+                            inHistory = false;
+                            historyGid = null;
+                        }
+                    }
+                } else if (eid === 'gstage_clear_entry' || eid === 'gstage_enter') {
+                    inHistory = false;
+                    historyGid = null;
+                }
+            }
+            
+            return { inHistory, historyGid };
+        }
+        
+        // Toggle details panel
+        function toggleDetails() {
+            detailsVisible = !detailsVisible;
+            const panel = document.getElementById('eventDetailsPanel');
+            const btn = document.getElementById('toggleDetailsBtn');
+            if (detailsVisible) {
+                panel.classList.remove('hidden');
+                btn.textContent = 'Hide Details';
+            } else {
+                panel.classList.add('hidden');
+                btn.textContent = 'Show Details';
+            }
+        }
+        
+        // Show buffer full-screen mode
+        function showBuffer() {
+            bufferMode = true;
+            document.getElementById('bufferFullscreen').classList.add('active');
+            document.getElementById('eventBackBtn').style.display = 'none';
+            if (eventState.viewType !== 'trace' && eventState.viewType !== 'snapshot') {
+                document.getElementById('filterContainer').classList.add('hidden');
+            }
+            updateBufferView();
+        }
+        
+        // Close buffer mode
+        function closeBuffer() {
+            bufferMode = false;
+            document.getElementById('bufferFullscreen').classList.remove('active');
+            document.getElementById('eventBackBtn').style.display = 'block';
+            document.getElementById('filterContainer').classList.remove('hidden');
+        }
+        
+        // Update buffer full-screen view
+        function updateBufferView() {
+            const events = filteredEvents;
+            const idx = eventState.index;
+            const total = events.length;
+            
+            // Update nav
+            document.getElementById('bufferCurrentStepNum').textContent = idx + 1;
+            document.getElementById('bufferTotalSteps').textContent = total;
+            document.getElementById('bufferNavFirst').disabled = idx <= 0;
+            document.getElementById('bufferNavPrev').disabled = idx <= 0;
+            document.getElementById('bufferNavNext').disabled = idx >= total - 1;
+            document.getElementById('bufferNavLast').disabled = idx >= total - 1;
+            
+            if (total === 0) {
+                document.getElementById('bufferContent').textContent = '(empty)';
+                document.getElementById('bufferContent').classList.add('empty');
+                document.getElementById('bufferEventName').textContent = 'No events';
+                document.getElementById('bufferEventTimestamp').textContent = '';
+                return;
+            }
+            
+            const ev = events[idx];
+            
+            // Handle trace mode differently
+            if (eventState.viewType === 'trace') {
+                const trace = ev.trace;
+                const eventName = trace.type === 'screen' ? 'Screen flush' : `Key: ${trace.decodedKey || 'unknown'}`;
+                document.getElementById('bufferEventName').textContent = eventName;
+                document.getElementById('bufferEventTimestamp').textContent = formatTimestamp(trace.timestamp);
+                
+                // Render reconstructed screen
+                const screenEl = document.getElementById('bufferContent');
+                screenEl.innerHTML = renderScreenBuffer(traceState.screenBuffer);
+                screenEl.classList.remove('empty');
+                return;
+            }
+            
+            // Handle snapshot mode - O(1) direct rendering
+            if (eventState.viewType === 'snapshot') {
+                const trace = ev.trace;
+                document.getElementById('bufferEventName').textContent = `Snapshot ${idx + 1} (${trace.rows}\u00d7${trace.cols})`;
+                document.getElementById('bufferEventTimestamp').textContent = formatTimestamp(trace.timestamp);
+                
+                // Apply snapshot and render screen buffer
+                replaySnapshotToIndex(idx);
+                const screenEl = document.getElementById('bufferContent');
+                screenEl.innerHTML = renderScreenBuffer(traceState.screenBuffer);
+                screenEl.classList.remove('empty');
+                return;
+            }
+            
+            const description = getEventDescription(ev);
+            
+            document.getElementById('bufferEventName').textContent = description;
+            document.getElementById('bufferEventTimestamp').textContent = formatTimestamp(ev.timestamp);
+            
+            // Reconstruct buffer
+            const originalIdx = eventState.events.indexOf(ev);
+            const { buffer: buf, cursorPos } = reconstructBufferWithCursor(eventState.events, originalIdx);
+            const screenEl = document.getElementById('bufferContent');
+            
+            if (!buf) {
+                screenEl.innerHTML = '<div class="line"><span class="cursor-block"></span></div>';
+                screenEl.classList.add('empty');
+            } else {
+                const displayBuf = formatBufferForDisplay(buf);
+                const adjustedCursor = Math.min(cursorPos, displayBuf.length);
+                
+                const before = displayBuf.slice(0, adjustedCursor);
+                const after = displayBuf.slice(adjustedCursor);
+                const fullText = before + '\u200B' + after;
+                
+                const lines = fullText.split('\n');
+                const cursorLine = before.split('\n').length - 1;
+                const cursorCol = before.split('\n').pop().length;
+                
+                let html = '';
+                for (let i = 0; i < lines.length; i++) {
+                    let lineContent = escapeHtml(lines[i].replace('\u200B', ''));
+                    if (i === cursorLine) {
+                        const beforeCursor = escapeHtml(lines[i].slice(0, cursorCol).replace('\u200B', ''));
+                        const afterCursor = escapeHtml(lines[i].slice(cursorCol).replace('\u200B', ''));
+                        lineContent = beforeCursor + '<span class="cursor-block"></span>' + afterCursor;
+                    }
+                    html += `<div class="line">${lineContent || '&nbsp;'}</div>`;
+                }
+                screenEl.innerHTML = html;
+                screenEl.classList.remove('empty');
+            }
+        }
+        
+        // Update the event view (normal mode)
+        function updateEventView() {
+            const events = filteredEvents;
+            const idx = eventState.index;
+            const total = events.length;
+            
+            // Update page title
+            document.getElementById('pageTitle').textContent = eventState.title || '';
+            
+            // Update nav
+            document.getElementById('currentStepNum').textContent = idx + 1;
+            document.getElementById('totalSteps').textContent = total;
+            document.getElementById('navFirst').disabled = idx <= 0;
+            document.getElementById('navPrev').disabled = idx <= 0;
+            document.getElementById('navNext').disabled = idx >= total - 1;
+            document.getElementById('navLast').disabled = idx >= total - 1;
+            
+            if (total === 0) {
+                document.getElementById('eventName').textContent = 'No events (all filtered)';
+                document.getElementById('eventTimestamp').textContent = '';
+                document.getElementById('eventContext').innerHTML = '';
+                document.getElementById('eventRaw').textContent = '';
+                document.getElementById('showBufferBtn').disabled = true;
+                return;
+            }
+            
+            const ev = events[idx];
+            const event = ev.event || {};
+            const description = getEventDescription(ev);
+            
+            document.getElementById('eventName').textContent = description;
+            document.getElementById('eventTimestamp').textContent = formatTimestamp(ev.timestamp);
+            document.getElementById('eventRaw').textContent = JSON.stringify(event, null, 2);
+            document.getElementById('showBufferBtn').disabled = false;
+            
+            // Update context variables
+            const contextEl = document.getElementById('eventContext');
+            const ctx = event.context || {};
+            let contextHtml = '';
+            for (const [key, value] of Object.entries(ctx)) {
+                if (value !== null && value !== undefined && value !== '') {
+                    const displayValue = typeof value === 'object' ? JSON.stringify(value) : String(value);
+                    contextHtml += `<div class="event-context-item"><span class="event-context-key">${escapeHtml(key)}:</span><span class="event-context-value">${escapeHtml(displayValue)}</span></div>`;
+                }
+            }
+            contextEl.innerHTML = contextHtml || '<span style="color:#606060;font-style:italic;">No context</span>';
+            
+            // Reset details panel state
+            if (!detailsVisible) {
+                document.getElementById('eventDetailsPanel').classList.add('hidden');
+                document.getElementById('toggleDetailsBtn').textContent = 'Show Details';
+            } else {
+                document.getElementById('eventDetailsPanel').classList.remove('hidden');
+                document.getElementById('toggleDetailsBtn').textContent = 'Hide Details';
+            }
+            
+            // If in buffer mode, update that too
+            if (bufferMode) {
+                updateBufferView();
+            }
+        }
+        
+        // Navigation
+        function nav(action) {
+            const total = filteredEvents.length;
+            if (total === 0) return;
+            
+            if (action === 'first') eventState.index = 0;
+            else if (action === 'prev' && eventState.index > 0) eventState.index--;
+            else if (action === 'next' && eventState.index < total - 1) eventState.index++;
+            else if (action === 'last') eventState.index = total - 1;
+            
+            if (eventState.viewType === 'trace') {
+                updateTraceView();
+                if (bufferMode) updateBufferView();  // Sync screen buffer display when in buffer mode
+            } else if (eventState.viewType === 'snapshot') {
+                updateSnapshotView();
+                if (bufferMode) updateBufferView();
+            } else {
+                updateEventView();
+            }
+        }
+        
+        // Edit step number functionality
+        function editStepNumber() {
+            const total = filteredEvents.length;
+            if (total === 0) return;
+            
+            const currentStepEl = bufferMode ? document.getElementById('bufferCurrentStepNum') : document.getElementById('currentStepNum');
+            const currentValue = eventState.index + 1;
+            
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = currentValue;
+            input.style.width = '50px';
+            
+            const parent = currentStepEl.parentElement;
+            parent.replaceChild(input, currentStepEl);
+            input.focus();
+            input.select();
+            
+            function commitEdit() {
+                const newValue = parseInt(input.value);
+                if (!isNaN(newValue) && newValue >= 1 && newValue <= total) {
+                    eventState.index = newValue - 1;
+                    if (eventState.viewType === 'trace') {
+                        updateTraceView();
+                    } else if (eventState.viewType === 'snapshot') {
+                        updateSnapshotView();
+                    } else {
+                        updateEventView();
+                    }
+                }
+                parent.replaceChild(currentStepEl, input);
+            }
+            
+            input.addEventListener('blur', commitEdit);
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    commitEdit();
+                } else if (e.key === 'Escape') {
+                    parent.replaceChild(currentStepEl, input);
+                }
+            });
+        }
+        
+        // Button handlers
+        document.getElementById('navFirst').onclick = () => nav('first');
+        document.getElementById('navPrev').onclick = () => nav('prev');
+        document.getElementById('navNext').onclick = () => nav('next');
+        document.getElementById('navLast').onclick = () => nav('last');
+        
+        // Buffer mode nav handlers
+        document.getElementById('bufferNavFirst').onclick = () => nav('first');
+        document.getElementById('bufferNavPrev').onclick = () => nav('prev');
+        document.getElementById('bufferNavNext').onclick = () => nav('next');
+        document.getElementById('bufferNavLast').onclick = () => nav('last');
+        
+        // Keyboard navigation
+        document.addEventListener('keydown', (e) => {
+            if (document.getElementById('eventView').classList.contains('active')) {
+                if (e.key === 'ArrowLeft') { nav('prev'); e.preventDefault(); }
+                else if (e.key === 'ArrowRight') { nav('next'); e.preventDefault(); }
+                else if (e.key === 'Home') { nav('first'); e.preventDefault(); }
+                else if (e.key === 'End') { nav('last'); e.preventDefault(); }
+            }
+        });
+    </script>
+</body>
+</html>

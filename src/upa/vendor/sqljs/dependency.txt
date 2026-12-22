@@ -1,0 +1,21 @@
+name=sql.js
+version=1.15.2 (2026-10-26; bundles SQLite 3.54.0, sqlite-amalgamation-3540000)
+kind=binary (prebuilt single-file browser build: JavaScript with the WebAssembly module embedded)
+file=sql-wasm-inline.js (960768 bytes, sha256 35abf6bfd37f1fbb661976e04ea4cc21664e3ba7574e622f92ee4f1080d12330)
+license=MIT (LICENSE, AUTHORS); SQLite itself is public domain
+source=https://github.com/sql-js/sql.js/releases/download/v1.15.2/sql-wasm-inline.js
+  github_release_asset_digest=sha256:35abf6bfd37f1fbb661976e04ea4cc21664e3ba7574e622f92ee4f1080d12330 MATCH
+  npm=https://registry.npmjs.org/sql.js/-/sql.js-1.15.2.tgz
+      integrity sha512-ZmMYFsZPZWDKIJUh3A5rdnpRV3hB/r7AijwAzSzLnfv/9CSx4obUmDtA8brAjWJWjGtUVh43nIEJ+6nl6HuOUg== MATCH (recomputed)
+      package/dist/sql-wasm-inline.js identical to the release asset; LICENSE and AUTHORS taken from the same tarball
+downloaded_utc=2026-10-28T19:30Z
+build_flags (upstream Makefile v1.15.2)=SQLITE_OMIT_LOAD_EXTENSION, SQLITE_DISABLE_LFS, SQLITE_ENABLE_FTS3,
+  SQLITE_ENABLE_FTS3_PARENTHESIS, SQLITE_THREADSAFE=0, SQLITE_ENABLE_NORMALIZE (no FTS5, no Session, no zipfile)
+loading=no network: decodes the embedded wasm in JavaScript and calls WebAssembly.instantiate on the bytes
+  (no fetch, no eval, no workers); needs CSP script-src 'unsafe-inline' 'wasm-unsafe-eval' only
+consumer=src/upa/viewer.html via src/amconfig_main.zig: amconfig embeds both files and writes viewer.html with this
+  script inlined at the <!--am:sqljs--> marker. The pinned sha256 is asserted by the amconfig unit test
+  (zig build test / zig build test-viewer).
+manifest=SHA256SUMS (sql-wasm-inline.js, LICENSE, AUTHORS)
+replaces=sql.js 1.8.0 (SQLite 3.39.3) loaded at runtime from cdnjs.cloudflare.com without Subresource Integrity
+security=dependency upgrade.md Upgrade 010 and the Open Findings Register (viewer sql.js section)
