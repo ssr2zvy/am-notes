@@ -1,6 +1,6 @@
 # am-notes
 
-Local-first CLI and terminal note-taking app written in Zig and C11. Built so both humans and LLMs can organize, search, and refine structured notes over one shared data store. Smantic embedding and reranking run locally on CPU in C11 with no Python or external APIs, search performance improves automatically from user or agent corrections, and every nested topic node is indexed individually.
+Local-first CLI and terminal note-taking app written in Zig and C11. Built so both humans and LLMs can organize, search, and refine structured notes over one shared data store. Semantic embedding and reranking run locally on CPU in C11 with no Python or external APIs, search performance improves automatically from user or agent corrections, and every nested topic node is indexed individually. Capturing granular editing data for future training or fine-tuning implementations.
 
 ```mermaid
 flowchart LR
